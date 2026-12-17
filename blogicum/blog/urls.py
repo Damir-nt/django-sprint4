@@ -23,7 +23,7 @@ post_urls = [
 ]
 
 profile_urls = [
-    path('edit/',
+    path('settings/edit/',
          views.edit_profile, name='edit_profile'),
     path('<str:username>/',
          views.profile, name='profile'),

@@ -1,7 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.generic import DetailView, ListView
@@ -13,17 +13,30 @@ from .models import Category, Comment, Post
 User = get_user_model()
 
 
-def get_posts_with_comments():
-    return (
-        Post.objects.select_related("category", "location", "author")
-        .filter(
-            is_published=True,
-            category__is_published=True,
-            pub_date__lte=timezone.now()
-        )
-        .annotate(comment_count=Count("comments"))
-        .order_by("-pub_date")
+def get_posts():
+    return Post.objects.select_related("category", "location", "author")
+
+
+def published_condition():
+    return Q(
+        is_published=True,
+        category__is_published=True,
+        pub_date__lte=timezone.now(),
     )
+
+
+def filter_published(queryset):
+    return queryset.filter(published_condition())
+
+
+def annotate_comment_count(queryset):
+    return queryset.annotate(
+        comment_count=Count("comments")
+    ).order_by("-pub_date")
+
+
+def get_posts_with_comments():
+    return annotate_comment_count(filter_published(get_posts()))
 
 
 def get_paginator(request, queryset, num_pages=10):
@@ -66,23 +79,17 @@ class PostDetailView(FormMixin, DetailView):
     form_class = CommentForm
     pk_url_kwarg = "post_id"
 
-    def get_object(self, queryset=None):
-        post = super().get_object(queryset)
-        if self.request.user != post.author:
-            post = get_object_or_404(
-                Post,
-                id=post.id,
-                is_published=True,
-                category__is_published=True,
-                pub_date__lte=timezone.now(),
+    def get_queryset(self):
+        posts = get_posts()
+        if self.request.user.is_authenticated:
+            return posts.filter(
+                Q(author=self.request.user) | published_condition()
             )
-        return post
+        return filter_published(posts)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        post = self.get_object()
-        comments = Comment.objects.select_related("author").filter(post=post)
-        context["comments"] = comments
+        context["comments"] = self.object.comments.select_related("author")
         return context
 
 
@@ -135,7 +142,7 @@ def delete_post(request, post_id):
 def add_comment(request, post_id):
     post = get_object_or_404(Post, id=post_id)
     if post.author != request.user:
-        post = get_object_or_404(get_posts_with_comments(), id=post_id)
+        post = get_object_or_404(filter_published(Post.objects), id=post_id)
     form = CommentForm(request.POST or None)
     if form.is_valid():
         comment = form.save(commit=False)
@@ -175,19 +182,10 @@ def delete_comment(request, post_id, comment_id):
 def profile(request, username):
     template = "blog/profile.html"
     profile_user = get_object_or_404(User, username=username)
-    posts = Post.objects.select_related("category", "location", "author")
-    if request.user == profile_user:
-        posts = posts.filter(author=profile_user)
-    else:
-        posts = posts.filter(
-            author=profile_user,
-            is_published=True,
-            category__is_published=True,
-            pub_date__lte=timezone.now(),
-        )
-    posts = posts.annotate(
-        comment_count=Count("comments")
-    ).order_by("-pub_date")
+    posts = get_posts().filter(author=profile_user)
+    if request.user != profile_user:
+        posts = filter_published(posts)
+    posts = annotate_comment_count(posts)
     page_obj = get_paginator(request, posts)
     context = {"profile": profile_user, "page_obj": page_obj}
     return render(request, template, context)

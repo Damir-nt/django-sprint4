@@ -1,28 +1,12 @@
 from django.db import models
 from django.contrib.auth import get_user_model
 
+from core.models import CreatedAtModel, PublishedModel
+
 User = get_user_model()
 
 
-class PublishedAndDateModel(models.Model):
-    is_published = models.BooleanField(
-        default=True,
-        verbose_name='Опубликовано',
-        help_text='Снимите галочку, чтобы скрыть публикацию.',
-    )
-
-    created_at = models.DateTimeField(
-        auto_now_add=True,
-        verbose_name='Добавлено'
-    )
-
-    objects = models.Manager()
-
-    class Meta:
-        abstract = True
-
-
-class Category(PublishedAndDateModel):
+class Category(PublishedModel, CreatedAtModel):
     title = models.CharField(max_length=256, verbose_name='Заголовок')
     description = models.TextField(verbose_name='Описание')
     slug = models.SlugField(
@@ -40,7 +24,7 @@ class Category(PublishedAndDateModel):
         return self.title
 
 
-class Location(PublishedAndDateModel):
+class Location(PublishedModel, CreatedAtModel):
     name = models.CharField(max_length=256, verbose_name='Название места')
 
     class Meta:
@@ -51,7 +35,7 @@ class Location(PublishedAndDateModel):
         return self.name
 
 
-class Post(PublishedAndDateModel):
+class Post(PublishedModel, CreatedAtModel):
     author = models.ForeignKey(
         User, on_delete=models.CASCADE, verbose_name='Автор публикации'
     )
@@ -81,7 +65,7 @@ class Post(PublishedAndDateModel):
         verbose_name_plural = 'Публикации'
 
 
-class Comment(models.Model):
+class Comment(CreatedAtModel):
     text = models.TextField('Написать комментарий...')
     post = models.ForeignKey(
         Post,
@@ -89,9 +73,7 @@ class Comment(models.Model):
         verbose_name='Комментарий',
         related_name='comments',
     )
-    created_at = models.DateTimeField(auto_now_add=True)
     author = models.ForeignKey(User, on_delete=models.CASCADE)
-    objects = models.Manager()
 
     class Meta:
         verbose_name = 'комментарий'
